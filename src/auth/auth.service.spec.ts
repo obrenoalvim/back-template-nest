@@ -1,6 +1,7 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,6 +44,7 @@ describe('AuthService', () => {
         create: jest.fn(),
         findUnique: jest.fn(),
         delete: jest.fn(),
+        deleteMany: jest.fn(),
       } as unknown as PrismaService['refreshToken'],
       $transaction: jest.fn((ops: unknown[]) =>
         Promise.all(ops as Promise<unknown>[]),
@@ -111,6 +113,20 @@ describe('AuthService', () => {
         id: 'existing',
         email: 'a@b.com',
       });
+
+      await expect(
+        service.register({ email: 'a@b.com', password: 'password123' }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('reports a conflict when another registration takes the email first', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.user.create as jest.Mock).mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
 
       await expect(
         service.register({ email: 'a@b.com', password: 'password123' }),
@@ -320,6 +336,9 @@ describe('AuthService', () => {
 
       expect(result).toEqual({ reset: true });
       expect(prisma.$transaction).toHaveBeenCalled();
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+      });
     });
 
     it('throws when the token has expired', async () => {
