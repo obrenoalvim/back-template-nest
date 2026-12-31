@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
@@ -63,9 +64,17 @@ export class AuthService {
     }
 
     const hashed = await bcrypt.hash(dto.password, 10);
-    const user = await this.prisma.user.create({
-      data: { email: dto.email, password: hashed },
-    });
+    const user = await this.prisma.user
+      .create({ data: { email: dto.email, password: hashed } })
+      .catch((error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          throw new ConflictException('Email already registered');
+        }
+        throw error;
+      });
 
     const token = randomBytes(32).toString('hex');
     await this.prisma.verificationToken.create({
@@ -183,6 +192,7 @@ export class AuthService {
         data: { password: hashed },
       }),
       this.prisma.passwordResetToken.delete({ where: { token } }),
+      this.prisma.refreshToken.deleteMany({ where: { userId: record.userId } }),
     ]);
 
     return { reset: true };

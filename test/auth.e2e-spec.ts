@@ -97,6 +97,12 @@ describe('Auth (e2e)', () => {
   });
 
   it('resets the password end to end via forgot-password + reset-password', async () => {
+    const session = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .send({ email, password })
+      .expect(201);
+    const { refreshToken } = session.body as { refreshToken: string };
+
     await request(app.getHttpServer())
       .post('/api/auth/forgot-password')
       .send({ email })
@@ -111,6 +117,11 @@ describe('Auth (e2e)', () => {
       .post('/api/auth/reset-password')
       .send({ token: reset.token, newPassword: 'a-brand-new-password123' })
       .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/auth/refresh')
+      .send({ refreshToken })
+      .expect(401);
 
     await request(app.getHttpServer())
       .post('/api/auth/login')
